@@ -26,3 +26,8 @@ vgcore.*
 # Precompiled headers
 *.gch
 *.pch
+*.txt
+
+# Compiled binaries
+msort
+tmsort
