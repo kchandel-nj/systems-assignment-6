@@ -1,4 +1,3 @@
-(This is a template. Delete this line and fill in the sections below)
 # Threaded Merge Sort Experiments
 
 
