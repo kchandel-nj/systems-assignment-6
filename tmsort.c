@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// Added
+#include <pthread.h>
 
 #include <errno.h>
 
@@ -60,20 +62,32 @@ void merge(long nums[], int from, int mid, int to, long target[]) {
 
 }
 
+/**
+ * A struct to bundle the information for the threaded merge sort.
+ */
+typedef struct sort_args {
+  long *nums;
+  int from;
+  int to;
+  long *target;
+  int thread_budget;
+
+} sort_args_t;
+
 
 /**
  * Sort the given slice of nums into target.
  *
  * Warning: nums gets overwritten.
  */
-void merge_sort_aux(long nums[], int from, int to, long target[]) {
+void merge_sort_aux(long nums[], int from, int to, long target[], int thread_budget) {
   if (to - from <= 1) {
     return;
   }
 
   int mid = (from + to) / 2;
-  merge_sort_aux(target, from, mid, nums);
-  merge_sort_aux(target, mid, to, nums);
+  merge_sort_aux(target, from, mid, nums, (thread_budget / 2));
+  merge_sort_aux(target, mid, to, nums, (thread_budget - (thread_budget / 2)));
   merge(nums, from, mid, to, target);
 }
 
@@ -91,7 +105,7 @@ long *merge_sort(long nums[], int count) {
 
   memmove(result, nums, count * sizeof(long));
 
-  merge_sort_aux(nums, 0, count, result);
+  merge_sort_aux(nums, 0, count, result, thread_count);
 
   return result;
 }
