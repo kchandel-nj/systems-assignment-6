@@ -6,12 +6,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-// Added
-#include <pthread.h>
 
 #include <errno.h>
 
 #include <assert.h>
+
+#include <pthread.h>
 
 #include "timing.h"
 
@@ -62,38 +62,78 @@ void merge(long nums[], int from, int mid, int to, long target[]) {
 
 }
 
+
 /**
- * A struct to bundle the information for the threaded merge sort.
+ * Arguments for one call of merge_sort_aux, bundled together so they can be
+ * passed to a new thread through pthread_create's single void * argument.
  */
 typedef struct sort_args {
-  long *nums;
-  int from;
-  int to;
-  long *target;
-  int thread_budget;
-
+  long *nums;        // source slice (gets overwritten)
+  int from;          // first index of the slice (inclusive)
+  int to;            // end of the slice (exclusive)
+  long *target;      // array that receives the sorted slice
+  int thread_budget; // max threads this call may use, counting itself
 } sort_args_t;
 
+void *merge_sort_thread(void *arg);
 
 /**
- * Sort the given slice of nums into target.
+ * Sort the given slice of nums into target, using at most thread_budget
+ * threads (counting the calling thread).
+ *
+ * With a budget of 1 or less, this sorts sequentially. Otherwise, the left
+ * half is sorted in a new thread with thread_budget / 2 threads, while the
+ * calling thread sorts the right half with the rest of the budget. The two
+ * halves touch disjoint index ranges in both arrays, so no locking is needed.
  *
  * Warning: nums gets overwritten.
  */
-void merge_sort_aux(long nums[], int from, int to, long target[], int thread_budget) {
+void merge_sort_aux(long nums[], int from, int to, long target[],
+                    int thread_budget) {
   if (to - from <= 1) {
     return;
   }
 
   int mid = (from + to) / 2;
-  merge_sort_aux(target, from, mid, nums, (thread_budget / 2));
-  merge_sort_aux(target, mid, to, nums, (thread_budget - (thread_budget / 2)));
+
+  if (thread_budget <= 1) {
+    merge_sort_aux(target, from, mid, nums, 1);
+    merge_sort_aux(target, mid, to, nums, 1);
+  }
+  else {
+    // The left half's args live on this stack frame; that is safe because
+    // we join the thread before this function returns.
+    sort_args_t left = { target, from, mid, nums, thread_budget / 2 };
+    pthread_t left_thread;
+    int rc = pthread_create(&left_thread, NULL, merge_sort_thread, &left);
+    assert(rc == 0);
+
+    merge_sort_aux(target, mid, to, nums, thread_budget - thread_budget / 2);
+
+    rc = pthread_join(left_thread, NULL);
+    assert(rc == 0);
+  }
+
   merge(nums, from, mid, to, target);
+}
+
+/**
+ * Thread entry point: unpack a sort_args_t and sort the slice it describes.
+ *
+ * arg must point to a sort_args_t that stays valid until the thread is
+ * joined. Always returns NULL.
+ */
+void *merge_sort_thread(void *arg) {
+  sort_args_t *args = (sort_args_t *) arg;
+  merge_sort_aux(args->nums, args->from, args->to, args->target,
+                 args->thread_budget);
+  return NULL;
 }
 
 
 /**
- * Sort the given array and return the sorted version.
+ * Sort the given array and return the sorted version, using at most
+ * thread_count threads (including the calling thread).
  *
  * The result is malloc'd so it is the caller's responsibility to free it.
  *
@@ -105,7 +145,10 @@ long *merge_sort(long nums[], int count) {
 
   memmove(result, nums, count * sizeof(long));
 
-  merge_sort_aux(nums, 0, count, result, thread_count);
+  // Assumption: a missing or invalid MSORT_THREADS (0 or negative) means
+  // "sort with a single thread".
+  int budget = thread_count < 1 ? 1 : thread_count;
+  merge_sort_aux(nums, 0, count, result, budget);
 
   return result;
 }
