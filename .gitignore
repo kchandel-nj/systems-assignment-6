@@ -31,3 +31,5 @@ vgcore.*
 # Compiled binaries
 msort
 tmsort
+.tempdirs
+hundred-million.txt
